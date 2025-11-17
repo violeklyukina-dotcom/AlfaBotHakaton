@@ -168,19 +168,41 @@ class LLMClient:
 
     async def generate_social_post_detailed(self, post_data: dict, context: str = None) -> str:
         """Генерация поста для соцсетей на основе детальных данных"""
-        prompt = msg_manager.get_llm_prompt(
-            'social_media',
-            'user_prompt_template',
-            **post_data,
-            business_info=context or ''
-        )
-        return await self.ask_llm(prompt, context, max_tokens=800)
+        try:
+            # Извлекаем данные с правильными ключами
+            platform = post_data.get('platform', 'соцсети')
+            goal = post_data.get('goal', 'не указана')
+            cta = post_data.get('cta', 'не указан')
+            message = post_data.get('message', 'не указано')
+            tone = post_data.get('tone', 'нейтральный')
+            details = post_data.get('details', 'нет дополнительных деталей')
 
-    async def close(self):
-        """Закрыть сессию"""
-        if self.session and not self.session.closed:
-            await self.session.close()
-            self.session = None
+            # Создаем промпт вручную для надежности
+            prompt = f"""
+    Создай пост для социальных сетей со следующими параметрами:
+
+    ПЛАТФОРМА: {platform}
+    ЦЕЛЬ ПОСТА: {goal}
+    ПРИЗЫВ К ДЕЙСТВИЮ: {cta}
+    КЛЮЧЕВОЕ СООБЩЕНИЕ: {message}
+    ТОН ОБЩЕНИЯ: {tone}
+    ОСОБЫЕ ДЕТАЛИ: {details}
+
+    ИНФОРМАЦИЯ О БИЗНЕСЕ:
+    {context or 'не указана'}
+
+    Создай готовый к публикации пост, адаптированный под указанную платформу и цели. 
+    Пост должен быть engaging и соответствовать выбранному тону.
+    Отвечай на русском языке.
+    """
+
+            logger.info(f"Отправляем промпт для генерации поста: {prompt[:200]}...")
+            response = await self.ask_llm(prompt, context, max_tokens=800)
+            return response
+
+        except Exception as e:
+            logger.error(f"Ошибка в generate_social_post_detailed: {e}")
+            return f"Извините, произошла ошибка при генерации поста: {str(e)}"
 
 
 # Глобальный экземпляр LLM клиента
