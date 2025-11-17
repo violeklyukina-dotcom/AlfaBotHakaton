@@ -17,19 +17,20 @@ logger = logging.getLogger(__name__)
 
 class LLMClient:
     def __init__(self):
-        self.base_url = os.getenv('OLLAMA_URL', 'http://localhost:11434')
+        self.base_url = os.getenv('OLLAMA_URL', 'http://89.179.126.41:56555')
         self.model = os.getenv('MODEL_NAME', 'llama3:8b-instruct-q4_K_M')
         self.cache: Dict[str, tuple] = {}
         self.cache_ttl = 3600  # 1 час
         self.lock = asyncio.Lock()
         self.session: Optional[aiohttp.ClientSession] = None
-        logger.info(f"LLMClient initialized with model: {self.model}")
+        logger.info(f"LLMClient initialized with model: {self.model} at {self.base_url}")
 
     async def get_session(self) -> aiohttp.ClientSession:
         """Получить или создать сессию"""
         if self.session is None or self.session.closed:
-            timeout = aiohttp.ClientTimeout(total=300)  # 5 минут таймаут
-            self.session = aiohttp.ClientSession(timeout=timeout)
+            timeout = aiohttp.ClientTimeout(total=120)  # Увеличиваем таймаут до 2 минут
+            connector = aiohttp.TCPConnector(limit=10, limit_per_host=5)  # Ограничиваем соединения
+            self.session = aiohttp.ClientSession(timeout=timeout, connector=connector)
         return self.session
 
     def _get_cache_key(self, prompt: str, context: str = None) -> str:
@@ -72,21 +73,24 @@ class LLMClient:
             full_prompt = self._build_prompt_with_business_context(prompt, business_info=context)
             session = await self.get_session()
 
+            # Используем более простой формат запроса для совместимости
+            request_data = {
+                "model": self.model,
+                "prompt": full_prompt,
+                "stream": False,
+                "options": {
+                    "temperature": 0.3,
+                    "top_p": 0.8,
+                    "num_predict": max_tokens,
+                }
+            }
+
+            logger.info(f"Sending request to {self.base_url}/api/generate")
+
             async with session.post(
                     f"{self.base_url}/api/generate",
-                    json={
-                        "model": self.model,
-                        "prompt": full_prompt,
-                        "stream": False,
-                        "options": {
-                            "temperature": 0.3,
-                            "top_p": 0.8,
-                            "top_k": 20,
-                            "num_predict": max_tokens,
-                            "repeat_penalty": 1.1,
-                            "num_thread": 4,
-                        }
-                    }
+                    json=request_data,
+                    timeout=60  # Таймаут 60 секунд
             ) as response:
                 if response.status == 200:
                     result = await response.json()
@@ -102,18 +106,21 @@ class LLMClient:
                     error_text = await response.text()
                     error_msg = f"Ошибка API: {response.status} - {error_text}"
                     logger.error(error_msg)
-                    return error_msg
+                    return f"Извините, произошла ошибка при обращении к AI. Пожалуйста, попробуйте позже."
 
+        except asyncio.TimeoutError:
+            error_msg = "Таймаут при обращении к AI. Сервер не ответил вовремя."
+            logger.error(error_msg)
+            return "Извините, сервер AI перегружен. Пожалуйста, попробуйте через несколько минут."
         except Exception as e:
-            error_msg = f"Ошибка соединения с Ollama: {str(e)}"
+            error_msg = f"Ошибка соединения с AI: {str(e)}"
             logger.error(f"LLM connection error: {e}")
-            return error_msg
+            return "Извините, временные проблемы с подключением к AI. Пожалуйста, попробуйте позже."
 
     async def ask_llm_fast(self, prompt: str, context: str = None) -> str:
         """Сверхбыстрый запрос для простых ответов"""
         return await self.ask_llm(prompt, context, max_tokens=400)
 
-    # В классе LLMClient в llm.py
     async def generate_detailed_financial_analysis(self, financial_data: dict, context: str = None) -> str:
         """Детальный анализ финансовых данных"""
         # Убедимся, что все необходимые ключи присутствуют

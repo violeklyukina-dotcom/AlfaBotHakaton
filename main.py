@@ -52,16 +52,17 @@ async def set_bot_commands():
 # Запуск бота
 async def main():
     logger.info("🚀 Бот запускается...")
-    print("📋 Убедитесь, что:")
-    print("   1. Ollama запущен: ollama serve")
-    print("   2. Модель загружена: ollama pull llama3:8b-instruct-q4_K_M")
-    print("   3. Токен бота указан в .env файле")
-    print("   4. В BotFather отключен Privacy Mode (/setprivacy)")
-    print("\n✅ Бот готов к работе в группах!")
+    print("📋 Проверка конфигурации:")
+    print(f"   1. Ollama URL: {os.getenv('OLLAMA_URL', 'http://89.179.126.41:56555')}")
+    print(f"   2. Модель: {os.getenv('MODEL_NAME', 'llama3:8b-instruct-q4_K_M')}")
+    print(f"   3. Токен бота: {'✅ Указан' if os.getenv('BOT_TOKEN') else '❌ Отсутствует'}")
+    print("\n✅ Бот готов к работе!")
 
     try:
         await set_bot_commands()
         await dp.start_polling(bot)
+    except Exception as e:
+        logger.error(f"Ошибка при запуске бота: {e}")
     finally:
         await llm.close()
 
